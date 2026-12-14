@@ -1,0 +1,135 @@
+# AGENTS.md — SDG UK Native Snowflake Planning Demonstrator
+
+## 1. Project Overview & Business Context
+
+* **Project Name:** SDG UK — Native Snowflake Planning Demonstrator
+* **Objective:** Design and implement a working demonstrator proving whether Snowflake can natively replicate the core capabilities of dedicated in-memory planning platforms (Anaplan, Pigment, Board)—specifically interactive, Excel-grade data entry with instant cascading recalculations and top-down spreading at scale—without external SaaS planning licenses.
+* **Key Stakeholders:**
+  * **Steve:** Project sponsor (requested design + working demonstrator).
+  * **Francesco:** Author of the PoC brief (`Snowflake_Planning_Exercises.pdf`); domain expert on planning requirements.
+  * **Lorenzo:** Planning domain context.
+  * **Sam:** Engineering manager; Snowflake environment access (starting on a Snowflake Enterprise Edition trial account).
+  * **Yanny:** Full-stack / JS UI specialist (evaluating cell-level editable grid options & Snowpark Container Services).
+* **Value Proposition for Customer Demos:**
+  * Eliminates data movement and reconciliation between Snowflake actuals and external planning tools.
+  * Provides an Excel-like planning UI directly on top of live Snowflake data with cell-level locking, full auditability, instant variance/reconciliation proof, and zero third-party planning seat licenses.
+
+## 2. End-to-End Application Architecture (`Settings → Planning → Accuracy → Reporting`)
+
+Structure the application around a four-stage workflow scoped by **Version (12-Month Rolling Cycle)** and **Scenario**:
+
+1. **Stage 1: Settings (Cycle, Scenario & Data Initialisation)**
+   * **Version Selector (12-Month Rolling):** Each Version represents a monthly planning cycle anchored to an actuals cut-off month (e.g., `V2026_01` covers `Jan 2026 – Dec 2026`; `V2026_02` rolls forward to `Feb 2026 – Jan 2027`). Closed months automatically lock as historical Actuals (grey); open months remain editable Forecast cells (orange).
+   * **Scenario Dropdown (Scoped per Version):** Each Version holds multiple independent Scenarios (e.g., `Baseline`, `Upside +10%`, `Supply Chain Delay`). Includes one-click **Clone Scenario** (`SP_CREATE_SCENARIO`) and **Zero-Base Initialise** (from Last Year's Actuals).
+   * **Parameters & Locks:** Configure default driver assumptions (`% BOR`, `% DELPER`, `% Returns`, seasonality modifiers) and slice/customer locks.
+2. **Stage 2: Planning (Interactive Forecasting)**
+   * **Module A — Commercial Report Data Entry (Exercise 1):** Bottom-up driver planning (`Backorder → Orders by Delivery Date → Net Sales`) with immediate month-to-month backorder roll-forward.
+   * **Module B — Top-Down Entry at Scale (Exercise 2):** Hierarchical spreading (`Country → Channel → Customer → Category → Brand → Product × 12 Months`) across ~3M leaf cells with proportional breakback, locked-cell preservation, zero-base fallbacks, live tie-out verification badge, and journaled Undo.
+3. **Stage 3: Accuracy (Forecast vs. Actuals Review)**
+   * Compares a prior Version's forecast against actuals loaded into the current Version (e.g., `V2026_01 · Baseline` Jan Ending BO `50` vs. `V2026_02 · Actuals` Jan Ending BO `72` → `+22` variance).
+   * Decomposes root causes (volume vs. `% blocked O`) and traces how closing backorder variance automatically resets the next open month's opening Backorder.
+4. **Stage 4: Reporting (Executive Comparison & Sign-Off)**
+   * Side-by-side Scenario comparison within a Version across Net Sales, Shipped Volume, and Ending Backorder, plus Scenario approval/locking (`Draft` → `Approved/Locked`).
+
+## 3. Core Database Schema (`VERSION × SCENARIO` Model)
+
+All fact tables must support multi-version and multi-scenario isolation:
+
+* `DIM_VERSION (version_id, version_name, start_month, end_month, actuals_cutoff_month, created_at)`
+* `DIM_SCENARIO (scenario_id, version_id, scenario_name, base_scenario_id, status, created_by, created_at)`
+* `FACT_FRC_PLAN (version_id, scenario_id, product_line, month_date, line_item, value, is_actual, updated_by, updated_at)`
+* `FRC_AUDIT_LOG (edit_id, version_id, scenario_id, user_name, edited_at, product_line, month_date, line_item, old_value, new_value)`
+* `FACT_SPREAD_PLAN (version_id, scenario_id, country_id, channel_id, customer_id, category_id, brand_id, product_id, month_date, sales_val, ly_actuals, is_locked)` — *Cluster by `(version_id, scenario_id, country_id, month_date)`*.
+* `SPREAD_JOURNAL (spread_id, version_id, scenario_id, spread_timestamp, user_name, filter_predicate, target_total, status)` + `SPREAD_JOURNAL_DETAIL (spread_id, row_pk, old_val, new_val)`
+
+## 4. Technical Specifications & Acceptance Criteria
+
+### Exercise 1: Commercial Report Data Entry (FRC)
+* **Grain:** `version_id × scenario_id × product_line × month × report_line` (e.g., Oct, Nov, Dec + Total).
+* **Cell Locking & Styling Rules:**
+  * 🟧 **Orange (Editable Input):** Monthly cells for `% blocked BO`, `% BOR`, `Total O by delivery date`, `% blocked O`, `% DELPER`, `Price (net of discounts)`, `% Returns`, `Markdown`, `% End year bonus`.
+  * ⬜ **Grey (Locked Actual):** Opening `Total BO` for the first forecast month (e.g., Oct `146`), loaded from actuals.
+  * 🔒 **Unshaded / Bold (Locked Formula & Total):** All calculated rows and the entire `Total` column (even on Input rows) are strictly non-editable.
+* **Formulas & Recursive Roll-Forward:**
+  * `Total BO (month t)` = `Total BO (t-1) + Total O (t-1) - TOT shipped (t-1)` *(for $t > 1$)*
+  * `Free BO` = `Total BO * (1 - % blocked BO)`
+  * `Free BO shipped` = `Free BO * % BOR`
+  * `Free O requested` = `Total O * (1 - % blocked O)`
+  * `Free O shipped` = `Free O requested * % DELPER`
+  * `TOT shipped` = `Free BO shipped + Free O shipped`
+  * `Gross turnover` = `TOT shipped * Price`
+  * `Returns` = `Gross turnover * % Returns`
+  * `Net turnover` = `Gross turnover - Returns - Markdown`
+  * `Net sales` = `Net turnover * (1 - % End year bonus)`
+  * **Total Column:** Sums volume/currency lines across months; recalculates percentages and price from total volumes/turnovers. Note: `Total BO` Total sums across months (`1,502` in baseline) to match the reference spec.
+* **Precision Rule:** Store full unrounded precision (`NUMBER(38,10)` or `FLOAT`) in Snowflake and round only at display time. (Unrounded math yields exact reference values, e.g., Test 1 Oct Net Sales = `57,183.00`).
+* **Pass Criteria / SLAs:**
+  1. Matches reference model within `1` unit across all 5 scripted tests.
+  2. Screen updates in **< 2 seconds** after an edit (no refresh button, no batch jobs, **no Dynamic Tables** due to 60s minimum lag).
+  3. Formula cells and `Total` cells cannot be typed into; out-of-range inputs (e.g., `120%` in a percentage field) are refused.
+  4. Every edit is logged with true user identity (use Streamlit user context `st.user` or app auth token, NOT SQL `CURRENT_USER()` under owner's rights), timestamp, old value, and new value.
+
+### Exercise 2: Top-Down Spreading at Scale
+* **Scale:** 10 Countries × 5,000 Customers (3 channels) × 500 Products (5 categories, 20 brands) × 12 Months, sparsified to ~50 products/customer (**~3,000,000 filled leaf cells**) with realistic seasonality, zeros, tiny values, and locked cells.
+* **Spread Math:**
+  * **Proportional with Locks:** $\text{New Cell} = \text{Old Cell} \times \frac{\text{New Total} - \text{Locked Sum}}{\text{Old Total} - \text{Locked Sum}}$
+  * **Zero-Base Fallback:** When $\text{Old Total} - \text{Locked Sum} = 0$, distribute $\text{New Total} - \text{Locked Sum}$ proportionally using `ly_actuals`; if `ly_actuals` sum is also `0`, split evenly ($\frac{1}{N}$).
+  * **Exact Tie-Out Rounding:** Use largest-remainder rounding (`ROW_NUMBER() OVER (ORDER BY remainder DESC)`) so rounded leaf cells sum *identically* to the typed target without drifting shares past `0.01` percentage points.
+* **Pass Criteria / SLAs:**
+  1. Leaf cells under the target slice sum **exactly** to the typed number after rounding.
+  2. Each unlocked cell keeps its share of the slice within `0.01` percentage points.
+  3. Cells outside the target slice are completely unchanged.
+  4. Locked cells remain unchanged; zero-base cells follow `ly_actuals` or even split.
+  5. Every hierarchy roll-up (customer, country, category, grand total) equals the sum of its leaf cells.
+  6. Performance: Country spread (~300k cells) on screen in **< 5 seconds**; Grand Total spread (~3M cells) in **< 15 seconds**.
+
+## 5. Phased MVP Execution Plan (12-Day Demonstrator Build)
+
+Agents should scope initial implementation strictly to the MVP milestones below before building post-MVP enhancements:
+
+1. **Phase 1 — Alignment & UI Spike (Days 1–2):**
+   * Verify rounding rules and `1,502` Total BO sum against Francesco's Google Sheets reference model.
+   * Finalise UI stack with Yanny (React/Vue + AG Grid Community or Glide Data Grid on SPCS vs. SiS custom JS component).
+   * Provision Snowflake Enterprise trial in a region supporting SPCS and Hybrid Tables.
+2. **Phase 2 — Exercise 1 Engine & Audit (Days 3–5):**
+   * Create `DIM_VERSION`, `DIM_SCENARIO`, `FACT_FRC_PLAN`, and `FRC_AUDIT_LOG`.
+   * Implement recursive SQL/Snowpark backorder roll-forward and `SP_CREATE_SCENARIO`.
+   * Benchmark writeback latency (append-only `INSERT` vs. `MERGE` vs. Hybrid Table) and user identity capture (`st.user` / SSO).
+   * **Exit Gate:** All 5 scripted Ex 1 tests pass automatically; pure Snowflake round-trip `< 2s`.
+3. **Phase 3 — Exercise 2 3M-Cell Engine (Days 6–9):**
+   * Generate ~3M synthetic leaf cells in `FACT_SPREAD_PLAN`.
+   * Implement `SP_SPREAD` (slice filtering, locked-cell exclusion, zero-base fallback, largest-remainder rounding) and `SP_UNDO_SPREAD` backed by `SPREAD_JOURNAL`.
+   * Benchmark across `XS`, `S`, `M`, and `L` warehouses.
+   * **Exit Gate:** All 11 spreads and 6 automated tie-out/integrity checks pass; country `< 5s`, grand total `< 15s`.
+4. **Phase 4 — 4-Stage UI & Slide 10 Scorecard (Days 10–12):**
+   * Wire the `Settings → Planning → Accuracy → Reporting` UI (pre-seeded with Jan & Feb rolling cycles and `Baseline` / `What-If` scenarios) to Snowflake.
+   * Run two-session concurrency tests and query `SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY` to model 20-planner daily credit costs for Slide 10.
+   * **Exit Gate:** End-to-end customer demo ready with live Model Integrity tie-out banner and Slide 10 scorecard.
+
+## 6. Post-MVP Roadmap (Additional Enterprise Features)
+
+Do **not** build these during the 12-day MVP unless explicitly instructed; keep schema interfaces compatible for future expansion:
+
+1. **Automated Rolling Cycle & Governance Engine (`Settings`):**
+   * `SP_ROLL_VERSION` wizard to ingest ERP actuals, advance the 12-month horizon, freeze closed months, and roll closing backorder forward.
+   * Approval state machine (`Draft → In Review → Approved → Archived`) and Snowflake Row-Access Policies (RBAC) restricting regional planners to assigned slices.
+2. **Finance Self-Service Formula & Driver Studio:**
+   * Metadata-driven formula registry (`DIM_REPORT_SCHEMA`) and no-code rule editor UI allowing finance modellers to adjust formulas, line items, and validation bounds without engineering changes, plus reusable driver/seasonality templates.
+3. **Enterprise Multi-User Concurrency & Granular Locking:**
+   * Append-only delta ledger (`FACT_SPREAD_DELTAS`) read via real-time views to eliminate table-level lock queuing on concurrent spreads.
+   * Interactive UI right-click cell/row/column locking and optimistic concurrency conflict prompts.
+4. **Deep Forecast Accuracy & Root-Cause Attribution (`Accuracy`):**
+   * Multi-cycle Lag-1/2/3 KPIs (`MAPE`, `WAPE`, `Bias`) and driver-level variance decomposition (separating Demand, Operational Blockage, Fulfilment, and Price/Mix variances) with carry-over impact simulation.
+5. **Executive Reporting, Commentary & BI Publishing (`Reporting`):**
+   * Version-over-Version waterfall bridges, cell-level audit commentary/notes, and governed Secure Views (`VW_APPROVED_FORECAST`) for downstream BI tools (Sigma, Power BI, Tableau).
+6. **Workload Routing, Excel Interoperability & FinOps Telemetry:**
+   * Dynamic compute routing (`XS` warehouse / Hybrid Tables for Ex 1 edits; `M`/`L` warehouse for Ex 2 3M-cell spreads), `.xlsx` round-trip import/export preserving cell locks, and an admin FinOps dashboard tracking daily credit burn per planner.
+
+## 7. Engineering Guardrails & Rules for Coding Agents
+
+1. **Do NOT use Snowflake Time Travel (`AT(STATEMENT => ...)`) for Undo:** Reverting a table to a prior statement timestamp destroys concurrent edits made by other planners. Always implement Undo via `SPREAD_JOURNAL` / `SPREAD_JOURNAL_DETAIL` scoped to a specific `spread_id`.
+2. **Do NOT use Dynamic Tables or Scheduled Tasks for recalculation:** Minimum 60-second lag violates the `< 2s` SLA. Use parameterized SQL Stored Procedures / Recursive CTEs, append-only write logs or Hybrid Tables (verify availability in the trial region), and fast read views/aggregations.
+3. **Avoid Row-Splitting Workarounds in the UI:** Do not split orange input rows and grey/locked formula rows into separate tables. Build a unified Excel-like grid (React/Vue + AG Grid Community or Glide Data Grid in Snowpark Container Services, or a custom bidirectional Streamlit JS component) that enforces true cell-level locking and inline validation.
+4. **Capture Real User Identity:** Because Streamlit in Snowflake (SiS) executes with owner's rights by default, always capture the planner's identity from the UI session (`st.user` / SSO header) and pass it explicitly into writeback procedures.
+5. **Single-Source Formula Integrity:** If client-side preview math is used in the UI for sub-second visual feedback, keep the Snowflake SQL/Snowpark procedure as the authoritative calculation engine and verify parity via automated tests.
+6. **Capture Slide 10 Evidence:** Log query execution times, warehouse sizes (`XS`, `S`, `M`, `L`), two-session concurrency behavior, and `SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY` credit usage to support the 20-planner daily cost model.
