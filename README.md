@@ -1,1 +1,9 @@
 # SnowflakePlanningSolution
+
+Design for a demonstrator that tests whether native Snowflake can handle interactive planning like Anaplan or Pigment, for the SDG UK planning capability test. Nothing has been built yet.
+
+| File | Contents |
+| --- | --- |
+| `snowflake_planning_exercises.md` | The brief: Exercise 1 (commercial report data entry) and Exercise 2 (top-down spreading over ~3M cells), with test scripts and pass criteria. |
+| `steve_coco_response_to_planning_demo_doc.md` | Initial feasibility review of the brief. |
+| `agents.md` | Build spec and guardrails for coding agents. Takes precedence over the feasibility review. |

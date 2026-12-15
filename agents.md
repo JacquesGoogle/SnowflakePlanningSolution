@@ -6,7 +6,7 @@
 * **Objective:** Design and implement a working demonstrator proving whether Snowflake can natively replicate the core capabilities of dedicated in-memory planning platforms (Anaplan, Pigment, Board)—specifically interactive, Excel-grade data entry with instant cascading recalculations and top-down spreading at scale—without external SaaS planning licenses.
 * **Key Stakeholders:**
   * **Steve:** Project sponsor (requested design + working demonstrator).
-  * **Francesco:** Author of the PoC brief (`Snowflake_Planning_Exercises.pdf`); domain expert on planning requirements.
+  * **Francesco:** Author of the PoC brief (`snowflake_planning_exercises.md`, transcribed from `Snowflake_Planning_Exercises.pdf`); domain expert on planning requirements.
   * **Lorenzo:** Planning domain context.
   * **Sam:** Engineering manager; Snowflake environment access (starting on a Snowflake Enterprise Edition trial account).
   * **Yanny:** Full-stack / JS UI specialist (evaluating cell-level editable grid options & Snowpark Container Services).
@@ -19,14 +19,15 @@
 Structure the application around a four-stage workflow scoped by **Version (12-Month Rolling Cycle)** and **Scenario**:
 
 1. **Stage 1: Settings (Cycle, Scenario & Data Initialisation)**
-   * **Version Selector (12-Month Rolling):** Each Version represents a monthly planning cycle anchored to an actuals cut-off month (e.g., `V2026_01` covers `Jan 2026 – Dec 2026`; `V2026_02` rolls forward to `Feb 2026 – Jan 2027`). Closed months automatically lock as historical Actuals (grey); open months remain editable Forecast cells (orange).
+   * **Version Selector (12-Month Rolling):** Each Version represents a monthly planning cycle anchored to its first open forecast month (e.g., `V2026_10` covers `Oct 2026 – Sep 2027`; `V2026_11` rolls forward to `Nov 2026 – Oct 2027`). Months before the anchor are closed and lock as historical Actuals (grey); the anchor month and later remain editable Forecast cells (orange). The opening Backorder of the anchor month is loaded from actuals (grey).
+   * **Exercise 1 alignment:** The brief's report (Oct, Nov, Dec with Oct opening BO `146` from actuals) is version `V2026_10`. All three months are open forecast months, even though the brief is dated December 2026.
    * **Scenario Dropdown (Scoped per Version):** Each Version holds multiple independent Scenarios (e.g., `Baseline`, `Upside +10%`, `Supply Chain Delay`). Includes one-click **Clone Scenario** (`SP_CREATE_SCENARIO`) and **Zero-Base Initialise** (from Last Year's Actuals).
    * **Parameters & Locks:** Configure default driver assumptions (`% BOR`, `% DELPER`, `% Returns`, seasonality modifiers) and slice/customer locks.
 2. **Stage 2: Planning (Interactive Forecasting)**
    * **Module A — Commercial Report Data Entry (Exercise 1):** Bottom-up driver planning (`Backorder → Orders by Delivery Date → Net Sales`) with immediate month-to-month backorder roll-forward.
    * **Module B — Top-Down Entry at Scale (Exercise 2):** Hierarchical spreading (`Country → Channel → Customer → Category → Brand → Product × 12 Months`) across ~3M leaf cells with proportional breakback, locked-cell preservation, zero-base fallbacks, live tie-out verification badge, and journaled Undo.
 3. **Stage 3: Accuracy (Forecast vs. Actuals Review)**
-   * Compares a prior Version's forecast against actuals loaded into the current Version (e.g., `V2026_01 · Baseline` Jan Ending BO `50` vs. `V2026_02 · Actuals` Jan Ending BO `72` → `+22` variance).
+   * Compares a prior Version's forecast against actuals loaded into the current Version (e.g., `V2026_10 · Baseline` forecast Oct ending BO `504` (= Nov opening BO) vs. the Oct actual loaded into `V2026_11`; an illustrative actual of `526` gives a `+22` variance).
    * Decomposes root causes (volume vs. `% blocked O`) and traces how closing backorder variance automatically resets the next open month's opening Backorder.
 4. **Stage 4: Reporting (Executive Comparison & Sign-Off)**
    * Side-by-side Scenario comparison within a Version across Net Sales, Shipped Volume, and Ending Backorder, plus Scenario approval/locking (`Draft` → `Approved/Locked`).
@@ -39,8 +40,8 @@ All fact tables must support multi-version and multi-scenario isolation:
 * `DIM_SCENARIO (scenario_id, version_id, scenario_name, base_scenario_id, status, created_by, created_at)`
 * `FACT_FRC_PLAN (version_id, scenario_id, product_line, month_date, line_item, value, is_actual, updated_by, updated_at)`
 * `FRC_AUDIT_LOG (edit_id, version_id, scenario_id, user_name, edited_at, product_line, month_date, line_item, old_value, new_value)`
-* `FACT_SPREAD_PLAN (version_id, scenario_id, country_id, channel_id, customer_id, category_id, brand_id, product_id, month_date, sales_val, ly_actuals, is_locked)` — *Cluster by `(version_id, scenario_id, country_id, month_date)`*.
-* `SPREAD_JOURNAL (spread_id, version_id, scenario_id, spread_timestamp, user_name, filter_predicate, target_total, status)` + `SPREAD_JOURNAL_DETAIL (spread_id, row_pk, old_val, new_val)`
+* `FACT_SPREAD_PLAN (cell_id, version_id, scenario_id, country_id, channel_id, customer_id, category_id, brand_id, product_id, month_date, sales_val, ly_actuals, is_locked)` — *Cluster by `(version_id, scenario_id, country_id, month_date)`*. `cell_id` is a stable surrogate key, unique per `(version_id, scenario_id, customer_id, product_id, month_date)`.
+* `SPREAD_JOURNAL (spread_id, version_id, scenario_id, spread_timestamp, user_name, filter_predicate, target_total, status)` + `SPREAD_JOURNAL_DETAIL (spread_id, cell_id, old_val, new_val)`
 
 ## 4. Technical Specifications & Acceptance Criteria
 
@@ -77,7 +78,7 @@ All fact tables must support multi-version and multi-scenario isolation:
   * **Exact Tie-Out Rounding:** Use largest-remainder rounding (`ROW_NUMBER() OVER (ORDER BY remainder DESC)`) so rounded leaf cells sum *identically* to the typed target without drifting shares past `0.01` percentage points.
 * **Pass Criteria / SLAs:**
   1. Leaf cells under the target slice sum **exactly** to the typed number after rounding.
-  2. Each unlocked cell keeps its share of the slice within `0.01` percentage points.
+  2. Each unlocked cell keeps its share of the slice's **unlocked** total within `0.01` percentage points. Locked cells hold their value, so shares of the full slice shift whenever locks exist. Zero-base cells are exempt and are checked by criterion 4. *(This reading of the brief is an assumption: confirm with Francesco.)*
   3. Cells outside the target slice are completely unchanged.
   4. Locked cells remain unchanged; zero-base cells follow `ly_actuals` or even split.
   5. Every hierarchy roll-up (customer, country, category, grand total) equals the sum of its leaf cells.
@@ -88,7 +89,8 @@ All fact tables must support multi-version and multi-scenario isolation:
 Agents should scope initial implementation strictly to the MVP milestones below before building post-MVP enhancements:
 
 1. **Phase 1 — Alignment & UI Spike (Days 1–2):**
-   * Verify rounding rules and `1,502` Total BO sum against Francesco's Google Sheets reference model.
+   * Verify rounding rules and `1,502` Total BO sum against Francesco's Google Sheets reference model. The link is not in the brief: obtain it from Francesco.
+   * Confirm the number of product lines in Exercise 1 (the brief shows one) and whether the report needs an all-product-lines total.
    * Finalise UI stack with Yanny (React/Vue + AG Grid Community or Glide Data Grid on SPCS vs. SiS custom JS component).
    * Provision Snowflake Enterprise trial in a region supporting SPCS and Hybrid Tables.
 2. **Phase 2 — Exercise 1 Engine & Audit (Days 3–5):**
@@ -102,7 +104,7 @@ Agents should scope initial implementation strictly to the MVP milestones below 
    * Benchmark across `XS`, `S`, `M`, and `L` warehouses.
    * **Exit Gate:** All 11 spreads and 6 automated tie-out/integrity checks pass; country `< 5s`, grand total `< 15s`.
 4. **Phase 4 — 4-Stage UI & Slide 10 Scorecard (Days 10–12):**
-   * Wire the `Settings → Planning → Accuracy → Reporting` UI (pre-seeded with Jan & Feb rolling cycles and `Baseline` / `What-If` scenarios) to Snowflake.
+   * Wire the `Settings → Planning → Accuracy → Reporting` UI (pre-seeded with the `V2026_10` (Oct) and `V2026_11` (Nov) rolling cycles and `Baseline` / `What-If` scenarios) to Snowflake.
    * Run two-session concurrency tests and query `SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY` to model 20-planner daily credit costs for Slide 10.
    * **Exit Gate:** End-to-end customer demo ready with live Model Integrity tie-out banner and Slide 10 scorecard.
 
