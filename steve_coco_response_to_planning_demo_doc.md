@@ -63,4 +63,4 @@ From general knowledge, not new research: Anaplan, Pigment and Board run an in-m
 * **The Sheets reference model.** The brief mentions it but gives no link; it's needed to check results to within 1 unit.
 * **How "Total BO" totals.** The Total column sums the Total BO balances (1,502). That's unusual for a stock figure, but it would be matched because the spec asks for it.
 * **What "mix kept" means with locks.** Once cells are locked, unlocked cells can't keep their share of the *whole* slice. The working assumption is that the share is measured within the unlocked cells, and that zero-base cells are exempt.
-* **How many product lines.** The brief shows one. Confirm the count, and whether the report needs a total across product lines.
+* **How many product lines.** *Resolved:* Exercise 1 runs at one brand × one customer, with no product dimension (see `product_spec.md`).

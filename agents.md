@@ -38,15 +38,16 @@ All fact tables must support multi-version and multi-scenario isolation:
 
 * `DIM_VERSION (version_id, version_name, start_month, end_month, actuals_cutoff_month, created_at)`
 * `DIM_SCENARIO (scenario_id, version_id, scenario_name, base_scenario_id, status, created_by, created_at)`
-* `FACT_FRC_PLAN (version_id, scenario_id, product_line, month_date, line_item, value, is_actual, updated_by, updated_at)`
-* `FRC_AUDIT_LOG (edit_id, version_id, scenario_id, user_name, edited_at, product_line, month_date, line_item, old_value, new_value)`
+* `FACT_FRC_PLAN (version_id, scenario_id, brand_id, customer_id, month_date, line_item, value, is_actual, updated_by, updated_at)`
+* `FRC_AUDIT_LOG (edit_id, version_id, scenario_id, user_name, edited_at, brand_id, customer_id, month_date, line_item, old_value, new_value)`
 * `FACT_SPREAD_PLAN (cell_id, version_id, scenario_id, country_id, channel_id, customer_id, category_id, brand_id, product_id, month_date, sales_val, ly_actuals, is_locked)` — *Cluster by `(version_id, scenario_id, country_id, month_date)`*. `cell_id` is a stable surrogate key, unique per `(version_id, scenario_id, customer_id, product_id, month_date)`.
 * `SPREAD_JOURNAL (spread_id, version_id, scenario_id, spread_timestamp, user_name, filter_predicate, target_total, status)` + `SPREAD_JOURNAL_DETAIL (spread_id, cell_id, old_val, new_val)`
 
 ## 4. Technical Specifications & Acceptance Criteria
 
 ### Exercise 1: Commercial Report Data Entry (FRC)
-* **Grain:** `version_id × scenario_id × product_line × month × report_line` (e.g., Oct, Nov, Dec + Total).
+* **Scope (decided):** Exercise 1 runs at the lowest level of detail, matching the brief's example table: **one brand × one customer, with no product dimension**. There is one slice per version and scenario, so there is no cross-slice total. The purpose is to prove the recursive roll-forward and the `< 2s` edit-to-screen latency, not scale.
+* **Grain:** `version_id × scenario_id × brand_id × customer_id × month × report_line` (Oct, Nov, Dec + Total; 19 report lines, ~57 monthly cells).
 * **Cell Locking & Styling Rules:**
   * 🟧 **Orange (Editable Input):** Monthly cells for `% blocked BO`, `% BOR`, `Total O by delivery date`, `% blocked O`, `% DELPER`, `Price (net of discounts)`, `% Returns`, `Markdown`, `% End year bonus`.
   * ⬜ **Grey (Locked Actual):** Opening `Total BO` for the first forecast month (e.g., Oct `146`), loaded from actuals.
@@ -63,7 +64,12 @@ All fact tables must support multi-version and multi-scenario isolation:
   * `Net turnover` = `Gross turnover - Returns - Markdown`
   * `Net sales` = `Net turnover * (1 - % End year bonus)`
   * **Total Column:** Sums volume/currency lines across months; recalculates percentages and price from total volumes/turnovers. Note: `Total BO` Total sums across months (`1,502` in baseline) to match the reference spec.
-* **Precision Rule:** Store full unrounded precision (`NUMBER(38,10)` or `FLOAT`) in Snowflake and round only at display time. (Unrounded math yields exact reference values, e.g., Test 1 Oct Net Sales = `57,183.00`).
+* **Edit → Recalculation Flow:** An orange-cell edit must update every dependent cell: the rest of that month, every later month (via the Total BO roll-forward) and the Total column.
+  1. The UI calls one writeback procedure with the edited input, the planner identity and the old value. The procedure rejects writes to non-orange cells and out-of-range values, so locks are enforced in Snowflake, not only in the grid.
+  2. In the same transaction, the procedure writes the input, appends to `FRC_AUDIT_LOG`, and recalculates **all** formula cells for the slice month by month (Oct → Nov → Dec) with a recursive CTE, then `MERGE`s them back. Recalculating the whole slice is cheaper and safer than tracking dependencies at this size.
+  3. The procedure returns the recalculated slice so the grid redraws without a second query.
+  4. Concurrent edits to the same slice must serialise (transaction or slice-level lock) so a recalculation never reads stale inputs.
+* **Precision & Rounding Rule (decided):** Round **each cell** to whole units for display (and for any stored display value). All formulas and the roll-forward run on full unrounded precision (`NUMBER(38,10)` or `FLOAT`); never feed a rounded value into the next formula or month. Verified: rounding every intermediate step breaks the reference (Test 1 Oct net sales `57,190` vs `57,183`, Dec Total BO `885` vs `884`, total net sales `259,935` vs `259,991`), while full precision reproduces every published figure. The Total column is the rounded full-precision total; confirm against Francesco's Sheets model whether he instead sums the rounded cells (can differ by 1–2).
 * **Pass Criteria / SLAs:**
   1. Matches reference model within `1` unit across all 5 scripted tests.
   2. Screen updates in **< 2 seconds** after an edit (no refresh button, no batch jobs, **no Dynamic Tables** due to 60s minimum lag).
@@ -72,6 +78,13 @@ All fact tables must support multi-version and multi-scenario isolation:
 
 ### Exercise 2: Top-Down Spreading at Scale
 * **Scale:** 10 Countries × 5,000 Customers (3 channels) × 500 Products (5 categories, 20 brands) × 12 Months, sparsified to ~50 products/customer (**~3,000,000 filled leaf cells**) with realistic seasonality, zeros, tiny values, and locked cells.
+* **Scope (decided):** Exercise 2 is planned top-down from the highest level. The report is `Net sales, €k` by **country × month** with a Full year column and a Total row (Francesco's example). The planner raises or lowers a country-month or country full-year total, and the change must cascade **down** to every leaf cell and **back up** to every affected subtotal.
+* **Francesco's reference example:** Italy full year typed `12,000 → 13,200` (+10%). Every Italy month moves +10% with seasonality kept (Mar `1,000 → 1,100`, Dec `1,350 → 1,485`), the Total row moves by the same amounts (full year `57,360 → 58,560`), and the other countries are unchanged. Inside Italy · March (~30,000 customer × product cells) each leaf moves +10% with its share unchanged (Esselunga · Product A `€12,000 → €13,200`, 1.20%; Conad · Product B `€8,500 → €9,350`, 0.85%; Customer 0587 · Product 312 `€300 → €330`, 0.03%).
+* **Cascade Rules:**
+  1. **Down:** The spread always writes to leaf cells (`customer × product × month`). A full-year edit is spread across that country's leaves in all 12 months in one pass, which keeps seasonality automatically.
+  2. **Up:** Subtotals are never stored as editable values. Every subtotal (country × month, country full year, Total row, channel, customer, category, brand) is `SUM` over the leaf table, through views or a slice-scoped aggregate refreshed by the spread procedure in the same call. This makes roll-up check 5 true by construction.
+  3. **Isolation:** Only leaves under the edited slice change. For an Italy · March edit, the subtotals that move are Italy · March (and its channel/customer/category/brand breakdowns), Italy full year, Total · March and the grand total; every other country and every other Italy month is unchanged.
+  4. **Units:** Leaf cells are in €; the report is in €k. Round leaves to whole € (per-cell rounding, largest remainder) so they tie exactly to the typed target; the report divides the leaf sums by 1,000 and rounds for display.
 * **Spread Math:**
   * **Proportional with Locks:** $\text{New Cell} = \text{Old Cell} \times \frac{\text{New Total} - \text{Locked Sum}}{\text{Old Total} - \text{Locked Sum}}$
   * **Zero-Base Fallback:** When $\text{Old Total} - \text{Locked Sum} = 0$, distribute $\text{New Total} - \text{Locked Sum}$ proportionally using `ly_actuals`; if `ly_actuals` sum is also `0`, split evenly ($\frac{1}{N}$).
@@ -90,7 +103,7 @@ Agents should scope initial implementation strictly to the MVP milestones below 
 
 1. **Phase 1 — Alignment & UI Spike (Days 1–2):**
    * Verify rounding rules and `1,502` Total BO sum against Francesco's Google Sheets reference model. The link is not in the brief: obtain it from Francesco.
-   * Confirm the number of product lines in Exercise 1 (the brief shows one) and whether the report needs an all-product-lines total.
+   * Confirm with Francesco: which levels besides country × month and country full year are editable in the Exercise 2 grid (e.g. channel or category subtotals), what happens when a target is below the locked sum, and whether a typed €k target means an exact € amount (`13,200` → `€13,200,000`).
    * Finalise UI stack with Yanny (React/Vue + AG Grid Community or Glide Data Grid on SPCS vs. SiS custom JS component).
    * Provision Snowflake Enterprise trial in a region supporting SPCS and Hybrid Tables.
 2. **Phase 2 — Exercise 1 Engine & Audit (Days 3–5):**
