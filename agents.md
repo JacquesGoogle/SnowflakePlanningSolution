@@ -52,6 +52,9 @@ All fact tables must support multi-version and multi-scenario isolation:
   * 🟧 **Orange (Editable Input):** Monthly cells for `% blocked BO`, `% BOR`, `Total O by delivery date`, `% blocked O`, `% DELPER`, `Price (net of discounts)`, `% Returns`, `Markdown`, `% End year bonus`.
   * ⬜ **Grey (Locked Actual):** Opening `Total BO` for the first forecast month (e.g., Oct `146`), loaded from actuals.
   * 🔒 **Unshaded / Bold (Locked Formula & Total):** All calculated rows and the entire `Total` column (even on Input rows) are strictly non-editable.
+* **Driver Glossary:**
+  * `% BOR` — **Backorder Recovery** rate: the share of free (unblocked) backorder recovered, i.e. shipped, in the month.
+  * `% DELPER` — **Delivery Performance**: how efficiently free orders requested in the month are delivered, i.e. the share shipped in the month.
 * **Formulas & Recursive Roll-Forward:**
   * `Total BO (month t)` = `Total BO (t-1) + Total O (t-1) - TOT shipped (t-1)` *(for $t > 1$)*
   * `Free BO` = `Total BO * (1 - % blocked BO)`

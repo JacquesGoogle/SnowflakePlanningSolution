@@ -47,6 +47,7 @@ These are listed in `agents.md` §6 as post-MVP features.
 3. As a lead, I can see who changed which cell, when, and from what value to what value.
 
 ### Behaviour
+- **Key drivers:** `% BOR` (Backorder Recovery) is the share of free backorder recovered, meaning shipped, in the month. `% DELPER` (Delivery Performance) is how efficiently free orders requested in the month are delivered: the share shipped in the month.
 - **Cascade:** an orange edit recalculates the whole slice in one call. The order is the edited month's formulas, then the next month's opening Total BO (Total BO + Total O − TOT shipped), then that month's formulas, and so on to December, then the Total column.
 - **Engine:** a Snowflake stored procedure or recursive CTE is the single source of truth. It writes the input, logs the audit row, recalculates and returns the refreshed slice in one transaction. Locks are enforced in the procedure as well as in the grid.
 - **Rounding (decided):** each cell is rounded to whole units for display. All calculations run at full precision, and rounded values are never fed into the next formula or month. Rounding at every step was tested and breaks the brief's figures. For example, Test 1 Oct net sales comes out as 57,190 instead of 57,183.
