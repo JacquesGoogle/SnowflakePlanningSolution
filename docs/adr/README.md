@@ -14,3 +14,9 @@ Each ADR records one decision: its context, the decision and its consequences. S
 | [0008](0008-largest-remainder-rounding.md) | Largest-remainder rounding for spreads | Accepted |
 | [0009](0009-hybrid-tables.md) | Standard tables by default; Hybrid Tables for Ex 1 only if benchmarks need them | Accepted |
 | [0010](0010-streamlit-custom-grid-component.md) | Streamlit in Snowflake with a custom grid component; SPCS React deferred | Accepted (pending spike) |
+| [0011](0011-exercise-2-version-v2027-fy.md) | Exercise 2 data in its own Jan–Dec version `V2027_FY` | Accepted |
+| [0012](0012-spread-contract.md) | `SP_SPREAD` contract: structured slices, locks always bind, reject below locked sum, unlocked-share check, exact € targets | Accepted (assumptions F4–F7) |
+| [0013](0013-spread-concurrency-and-undo-order.md) | Overlapping spreads serialise on a lock row; overlapping undos run LIFO | Accepted (assumption F8) |
+| [0014](0014-locked-customers-applied-in-test-9.md) | No locks in the baseline; 50 Italy customers designated and locked by Test 9 | Accepted |
+| [0015](0015-exercise-2-synthetic-data.md) | Deterministic synthetic data tied exactly to Francesco's reference | Accepted |
+| [0016](0016-spread-write-path-and-benchmarking.md) | Journal-first spread write path; benchmark on standard Gen2 warehouses | Accepted (5 s country target open) |

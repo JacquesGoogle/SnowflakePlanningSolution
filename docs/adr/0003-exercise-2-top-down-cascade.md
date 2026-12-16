@@ -13,4 +13,4 @@ Francesco's example is a net sales (€k) report by country × month with a Full
 ## Consequences
 * The roll-up check (every total equals the sum of its cells) holds by construction.
 * Only leaves under the edited slice change, so "nothing else moves" is verifiable by snapshot comparison.
-* The brief says "any level", and several tests edit at category, product, customer or channel level. Which of those levels the demo grid exposes is still an open question.
+* The brief says "any level", and several tests edit at category, product, customer or channel level. Which of those levels the demo grid exposes is still an open question (F4). The engine accepts all of them; the UI exposes country × month and country full year only (ADR-0012).
