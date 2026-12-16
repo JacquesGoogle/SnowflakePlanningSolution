@@ -24,7 +24,7 @@ Single list of unresolved questions. When one is answered, record the answer her
 ## Yanny (UI)
 | # | Question | Affects | Status |
 | --- | --- | --- | --- |
-| Y1 | Which grid gives per-cell locks, colour coding and Excel-style keyboard entry without a paid licence? | ADR-0006 | Open |
+| Y1 | Which grid gives per-cell locks, colour coding and Excel-style keyboard entry without a paid licence? | ADR-0006 | **Answered 16 Dec 2026:** a small custom vanilla-JS grid. See ADR-0010. Revisit a library for Ex 2 if needed. |
 | Y2 | SPCS or a custom Streamlit-in-Snowflake component, given the 12-day build? | ADR-0006 | **Answered 16 Dec 2026:** Streamlit custom component; SPCS React is overkill for now and only worth it if requirements outgrow Streamlit. See ADR-0010. |
 | Y3 | How do we capture the real user's identity when the app runs with owner's rights? | ADR-0007 | Open |
 | Y4 | How does the grid show about 3M cells: on-demand slices with server-side totals? | Ex 2 UI | Open |
@@ -33,7 +33,7 @@ Single list of unresolved questions. When one is answered, record the answer her
 ## Sam (environment)
 | # | Question | Affects | Status |
 | --- | --- | --- | --- |
-| S1 | Hybrid tables are not supported on trial accounts, and SPCS likely isn't either. When is the SDG account available, and does it have SPCS and Hybrid Tables enabled? | ADR-0006, ADR-0009, Y2 | Open |
+| S1 | **Partly answered:** `CREATE COMPUTE POOL` works on the current account, and Plan A needs one (container runtime). Hybrid tables are not supported on trial accounts. When is the SDG account available, and does it have SPCS and Hybrid Tables enabled? | ADR-0006, ADR-0009, Y2 | Open |
 
 ## To measure (answered by benchmarks, not people)
 * Do concurrent `UPDATE`/`MERGE` spreads on `FACT_SPREAD_PLAN` serialise? (Two-session test.)

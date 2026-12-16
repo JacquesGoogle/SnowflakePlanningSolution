@@ -29,3 +29,10 @@ This matches our own constraints: SPCS is probably unavailable on the trial acco
 * No Docker image, registry, compute pool or service for the MVP; no dependency on SPCS being on the trial account.
 * Yanny's SPCS experience does not transfer directly to the component work; his input on Streamlit internals is limited, so the spike carries the risk.
 * Identity comes from `st.user` (ADR-0007).
+
+## Spike results (16 Dec 2026)
+* **Custom Components v2 need the container runtime.** The docs list v2 as not supported on the warehouse runtime, so Plan A runs on a compute pool, which means SPCS is needed after all. `CREATE COMPUTE POOL` succeeds on the current account (S1 answered for this account; the SDG account is still to be confirmed).
+* **Grid (Y1):** a small vanilla-JS grid (`app/frc_grid.js`, about 240 lines) delivered as an inline v2 component. No grid library to bundle, no licence, no CDN. AG Grid or Glide remain options for Exercise 2 if the screen needs virtualised scrolling.
+* **Works locally in Chromium:** per-cell locks, orange/grey/blue colouring, keyboard entry, Test 1 and Test 5 through the UI, with the real user in the audit log.
+* **Latency:** the browser recalculates instantly (about 0.1 s to screen). The authoritative Snowflake confirmation takes about 1.8 s in the procedure and about 2.6 s end to end from the sandbox on an X-Small warehouse. The instant preview is what meets the 2 s screen target; the confirmed figure is reported separately. Python stored procedures carry about 1.7 s of fixed overhead, so the engine is SQL-only.
+* **Not yet verified:** the deployed container-runtime app (package availability, `st.user`, component loading) has not been opened in Snowsight.
