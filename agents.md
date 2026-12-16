@@ -105,8 +105,7 @@ All fact tables must support multi-version and multi-scenario isolation:
 Agents should scope initial implementation strictly to the MVP milestones below before building post-MVP enhancements:
 
 1. **Phase 1 — Alignment & UI Spike (Days 1–2):**
-   * Verify rounding rules and `1,502` Total BO sum against Francesco's Google Sheets reference model. The link is not in the brief: obtain it from Francesco.
-   * Confirm with Francesco: which levels besides country × month and country full year are editable in the Exercise 2 grid (e.g. channel or category subtotals), what happens when a target is below the locked sum, and whether a typed €k target means an exact € amount (`13,200` → `€13,200,000`).
+   * Resolve the open questions in `docs/open_questions.md` (reference model, Total column rounding, `1,502` Total BO sum, editable Exercise 2 levels, targets below the locked sum, €k targets, overlapping spreads). Record resulting decisions as ADRs in `docs/adr/`.
    * Finalise UI stack with Yanny (React/Vue + AG Grid Community or Glide Data Grid on SPCS vs. SiS custom JS component).
    * Provision Snowflake Enterprise trial in a region supporting SPCS and Hybrid Tables.
 2. **Phase 2 — Exercise 1 Engine & Audit (Days 3–5):**

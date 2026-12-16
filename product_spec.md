@@ -126,19 +126,7 @@ The planner types **Italy full year 12,000 → 13,200** (+10%).
 
 ## 8. Open questions
 
-**Francesco**
-1. Link to the Google Sheets reference model.
-2. Does the Exercise 1 Total column sum the rounded cells or round the full-precision total? And is the Total BO total (1,502) meant to add up the month-end balances?
-3. Besides country × month and country full year, which levels can be edited in Exercise 2 (channel, category, customer subtotals)?
-4. What should happen if a target is below the sum of the locked cells: reject it, warn, or allow negative values?
-5. Does "mix kept" with locked cells mean each cell's share of the unlocked total (our current assumption)?
-6. When two planners spread overlapping slices, should the second be blocked or applied on top of the first?
-
-**Yanny**
-1. Which grid gives per-cell locks, colour coding and Excel-style keyboard entry without a paid licence?
-2. Snowpark Container Services or a custom Streamlit in Snowflake component, given the 12-day build?
-3. How do we capture the real user's identity for the audit log when the app runs with owner's rights?
-4. How does the grid show about 3M cells: load slices on demand, with totals calculated on the server?
+Tracked in `docs/open_questions.md`. Decisions are recorded as ADRs in `docs/adr/`.
 
 ## 9. Milestones
 
