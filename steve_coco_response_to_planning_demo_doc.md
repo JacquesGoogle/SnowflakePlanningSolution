@@ -32,7 +32,7 @@ Questions for the Snowflake team: which data entry screen and licence, how recal
 | Requirement | Assessment | How |
 | :--- | :--- | :--- |
 | Ex1 formula logic and roll-forward | Possible | It's tiny: 19 lines × 3 months per product line. Compute it in Python inside the Streamlit app (milliseconds). Keep a SQL version (recursive CTE or stored procedure) as the reference copy of the logic and for validation. |
-| Ex1 update in under 2 seconds | Possible, but must be designed for | Recalculate in the app, display immediately, write to Snowflake as a single-row insert. Don't refresh through Dynamic Tables or tasks. Hybrid tables are an option if write latency is a problem. Needs measuring. |
+| Ex1 update in under 2 seconds | Possible, but must be designed for | Recalculate in the app, display immediately, write to Snowflake as a single-row insert. Don't refresh through Dynamic Tables or tasks. Hybrid tables are an option if write latency is a problem, but not on trial accounts (ADR-0009). Needs measuring. |
 | Ex1 lock formula cells | Possible, needs a custom grid | `st.data_editor` can lock whole columns but not individual cells. Splitting input rows and formula rows into separate tables would break the report layout and was rejected (see `agents.md`). Use a single Excel-like grid with cell-level locks: a custom Streamlit component, or a JS grid on Snowpark Container Services. |
 | Ex1 refuse 120% | Easy | Column min/max validation plus a database check. |
 | Ex1 audit log | Easy | Append-only log table with user, timestamp, cell, old and new value. Streamlit in Snowflake runs with owner's rights, so the editing user must be captured through Streamlit's user context (to be confirmed). |

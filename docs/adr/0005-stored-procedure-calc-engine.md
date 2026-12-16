@@ -11,4 +11,4 @@ Parameterised Snowflake stored procedures and recursive CTEs are the single sour
 ## Consequences
 * Locks and range checks are enforced in Snowflake as well as in the grid.
 * Any client-side preview math must be checked against the procedures by automated parity tests.
-* Writeback options (append-only `INSERT`, `MERGE`, Hybrid Tables) still need to be benchmarked.
+* Writeback options (append-only `INSERT`, `MERGE`) still need to be benchmarked. Hybrid Tables are covered by ADR-0009.

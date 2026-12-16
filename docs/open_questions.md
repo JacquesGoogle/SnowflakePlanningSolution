@@ -31,9 +31,9 @@ Single list of unresolved questions. When one is answered, record the answer her
 ## Sam (environment)
 | # | Question | Affects | Status |
 | --- | --- | --- | --- |
-| S1 | Trial region that supports both SPCS and Hybrid Tables. | Phase 1 | Open |
+| S1 | Hybrid tables are not supported on trial accounts, and SPCS likely isn't either. When is the SDG account available, and does it have SPCS and Hybrid Tables enabled? | ADR-0006, ADR-0009, Y2 | Open |
 
 ## To measure (answered by benchmarks, not people)
 * Do concurrent `UPDATE`/`MERGE` spreads on `FACT_SPREAD_PLAN` serialise? (Two-session test.)
-* Writeback latency of append-only `INSERT` vs `MERGE` vs Hybrid Table against the <2 s target.
+* Writeback latency of append-only `INSERT` vs `MERGE` on standard tables against the <2 s target. Hybrid Table run on the SDG account only if needed (ADR-0009).
 * Spread plus journal plus largest-remainder cost on XS–L warehouses against the 5 s and 15 s targets.

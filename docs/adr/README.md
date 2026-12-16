@@ -12,3 +12,4 @@ Each ADR records one decision: its context, the decision and its consequences. S
 | [0006](0006-single-grid-cell-locking.md) | One Excel-style grid with cell-level locks | Accepted (technology open) |
 | [0007](0007-explicit-user-identity.md) | Pass the real planner identity explicitly into writeback | Accepted |
 | [0008](0008-largest-remainder-rounding.md) | Largest-remainder rounding for spreads | Accepted |
+| [0009](0009-hybrid-tables.md) | Standard tables by default; Hybrid Tables for Ex 1 only if benchmarks need them | Accepted |

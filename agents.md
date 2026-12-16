@@ -107,11 +107,11 @@ Agents should scope initial implementation strictly to the MVP milestones below 
 1. **Phase 1 — Alignment & UI Spike (Days 1–2):**
    * Resolve the open questions in `docs/open_questions.md` (reference model, Total column rounding, `1,502` Total BO sum, editable Exercise 2 levels, targets below the locked sum, €k targets, overlapping spreads). Record resulting decisions as ADRs in `docs/adr/`.
    * Finalise UI stack with Yanny (React/Vue + AG Grid Community or Glide Data Grid on SPCS vs. SiS custom JS component).
-   * Provision Snowflake Enterprise trial in a region supporting SPCS and Hybrid Tables.
+   * Provision the Snowflake Enterprise trial. Hybrid tables are not supported in trial accounts (ADR-0009), and SPCS may not be either (its tutorials exclude trials): confirm with Sam when the SDG account is available.
 2. **Phase 2 — Exercise 1 Engine & Audit (Days 3–5):**
    * Create `DIM_VERSION`, `DIM_SCENARIO`, `FACT_FRC_PLAN`, and `FRC_AUDIT_LOG`.
    * Implement recursive SQL/Snowpark backorder roll-forward and `SP_CREATE_SCENARIO`.
-   * Benchmark writeback latency (append-only `INSERT` vs. `MERGE` vs. Hybrid Table) and user identity capture (`st.user` / SSO).
+   * Benchmark writeback latency on standard tables (append-only `INSERT` vs. `MERGE`) and user identity capture (`st.user` / SSO). Try Hybrid Tables on the SDG account only if `< 2s` is missed or edits queue (ADR-0009).
    * **Exit Gate:** All 5 scripted Ex 1 tests pass automatically; pure Snowflake round-trip `< 2s`.
 3. **Phase 3 — Exercise 2 3M-Cell Engine (Days 6–9):**
    * Generate ~3M synthetic leaf cells in `FACT_SPREAD_PLAN`.
@@ -145,7 +145,7 @@ Do **not** build these during the 12-day MVP unless explicitly instructed; keep 
 ## 7. Engineering Guardrails & Rules for Coding Agents
 
 1. **Do NOT use Snowflake Time Travel (`AT(STATEMENT => ...)`) for Undo:** Reverting a table to a prior statement timestamp destroys concurrent edits made by other planners. Always implement Undo via `SPREAD_JOURNAL` / `SPREAD_JOURNAL_DETAIL` scoped to a specific `spread_id`.
-2. **Do NOT use Dynamic Tables or Scheduled Tasks for recalculation:** Minimum 60-second lag violates the `< 2s` SLA. Use parameterized SQL Stored Procedures / Recursive CTEs, append-only write logs or Hybrid Tables (verify availability in the trial region), and fast read views/aggregations.
+2. **Do NOT use Dynamic Tables or Scheduled Tasks for recalculation:** Minimum 60-second lag violates the `< 2s` SLA. Use parameterized SQL Stored Procedures / Recursive CTEs, standard tables with append-only write logs (Hybrid Tables only per ADR-0009; not available on trial accounts), and fast read views/aggregations.
 3. **Avoid Row-Splitting Workarounds in the UI:** Do not split orange input rows and grey/locked formula rows into separate tables. Build a unified Excel-like grid (React/Vue + AG Grid Community or Glide Data Grid in Snowpark Container Services, or a custom bidirectional Streamlit JS component) that enforces true cell-level locking and inline validation.
 4. **Capture Real User Identity:** Because Streamlit in Snowflake (SiS) executes with owner's rights by default, always capture the planner's identity from the UI session (`st.user` / SSO header) and pass it explicitly into writeback procedures.
 5. **Single-Source Formula Integrity:** If client-side preview math is used in the UI for sub-second visual feedback, keep the Snowflake SQL/Snowpark procedure as the authoritative calculation engine and verify parity via automated tests.
