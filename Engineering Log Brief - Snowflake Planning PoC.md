@@ -1,7 +1,7 @@
 # Engineering Log Brief: Snowflake Planning Capability PoC
 
 * **Project:** SDG UK — Native Snowflake Planning Demonstrator
-* **Date:** December 2026
+* **Date:** 10th December 2026
 * **Status:** Discovery & Feasibility Review (pre-build)
 * **Environment:** Starting in a Snowflake Enterprise trial account (per Sam) before transitioning to an SDG Snowflake environment
 * **Stakeholders:** Steve (sponsor), Francesco (PoC brief author & planning requirements), Lorenzo (planning domain context), Sam (manager & environment access), Yanny (full-stack / JS UI feasibility)
