@@ -10,3 +10,4 @@ Use a single grid with per-cell locks and colour coding: orange for input, blue 
 
 ## Consequences
 * A custom component is needed. The candidates are AG Grid Community or Glide Data Grid on SPCS, or a custom Streamlit-in-Snowflake JS component. The choice is open with Yanny.
+* Options are compared in `docs/ui_options/`: Plan A (Streamlit plus a custom grid component), Plan B (React on SPCS), Plan C (native `st.data_editor` with a transposed layout, as a fallback).

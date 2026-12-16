@@ -13,6 +13,7 @@ Single list of unresolved questions. When one is answered, record the answer her
 | F6 | Does "mix kept" with locks mean each cell's share of the *unlocked* total? (Current assumption.) | Check 2 | Open |
 | F7 | Does a typed €k target mean an exact € amount (13,200 → €13,200,000)? | ADR-0008 | Open |
 | F8 | When two planners spread overlapping slices: block the second, or apply it on top of the first? | Concurrency, ADR-0004 | Open |
+| F9 | Would a transposed Exercise 1 layout (months as rows, separate read-only Total table) satisfy "Excel-style" entry, as a fallback or for the final demo? See `ui_options/plan_c_data_editor_transposed.md`. | ADR-0006 | Open |
 
 ## Francesco & Lorenzo (planning context)
 | # | Question | Affects | Status |
@@ -27,6 +28,7 @@ Single list of unresolved questions. When one is answered, record the answer her
 | Y2 | SPCS or a custom Streamlit-in-Snowflake component, given the 12-day build? | ADR-0006 | Open |
 | Y3 | How do we capture the real user's identity when the app runs with owner's rights? | ADR-0007 | Open |
 | Y4 | How does the grid show about 3M cells: on-demand slices with server-side totals? | Ex 2 UI | Open |
+| Y5 | Does SiS support custom grid components well enough for Plan A, and how much effort does Plan C save? | ADR-0006, `ui_options/` | Open |
 
 ## Sam (environment)
 | # | Question | Affects | Status |
