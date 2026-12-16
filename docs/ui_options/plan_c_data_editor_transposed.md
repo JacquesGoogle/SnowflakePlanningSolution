@@ -1,6 +1,6 @@
 # Plan C: native `st.data_editor` with a transposed layout
 
-* **Status:** Fallback (ADR-0006). Its layout needs Francesco's acceptance.
+* **Status:** Fallback and day-1 engine-testing screen (ADR-0006, ADR-0010). Its layout needs Francesco's acceptance.
 * **Owner:** whoever builds the Exercise 1 engine; no JS skills needed
 * **Related:** `plan_a_streamlit_custom_component.md`, `plan_b_spcs_react.md`
 

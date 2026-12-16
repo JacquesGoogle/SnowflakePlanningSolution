@@ -1,6 +1,6 @@
 # Plan B: React app on Snowpark Container Services (SPCS)
 
-* **Status:** Option under evaluation (ADR-0006, open questions Y1, Y2, S1)
+* **Status:** Deferred (ADR-0010). Revisit only if a Plan A trigger is hit or requirements outgrow Streamlit.
 * **Owner:** Yanny, with Sam for the environment
 * **Related:** `plan_a_streamlit_custom_component.md`, `plan_c_data_editor_transposed.md`
 

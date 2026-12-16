@@ -1,6 +1,6 @@
 # Plan A: Streamlit in Snowflake with a custom grid component
 
-* **Status:** Option under evaluation (ADR-0006, open questions Y1, Y2)
+* **Status:** Chosen, pending spike (ADR-0010). Y1 still open.
 * **Owner:** Yanny
 * **Related:** `plan_b_spcs_react.md`, `plan_c_data_editor_transposed.md`
 
