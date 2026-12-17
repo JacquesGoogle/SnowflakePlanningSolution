@@ -14,8 +14,8 @@ import pandas as pd
 import streamlit as st
 from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
 
-# frc_data.py sits one level up in the repo; the deploy script copies it next to this file on the stage.
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+# frc_data.py lives in app/ in the repo; deploy.sh copies it next to this file on the stage.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "app"))
 import frc_data as db  # noqa: E402
 
 st.set_page_config(page_title="AG Grid spike", layout="wide")

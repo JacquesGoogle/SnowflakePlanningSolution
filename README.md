@@ -9,3 +9,4 @@ Design for a demonstrator that tests whether native Snowflake can handle interac
 | `agents.md` | Build spec and guardrails for coding agents. Takes precedence over the feasibility review. |
 | `reference/Exercise_1_The_Report_FRC.xlsx` | Exercise 1 reference workbook: the full FRC report with inputs and live formulas. |
 | `product_spec.md` | Product spec: goals, scope decisions, user stories, acceptance criteria and open questions. |
+| `spikes/` | Alternatives we investigated: code to rerun, what we found, and the ADR recording what we decided. |

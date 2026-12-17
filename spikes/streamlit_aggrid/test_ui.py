@@ -1,8 +1,8 @@
-"""Drives the AG Grid spike (app/spike_aggrid) in headless Chromium through Exercise 1 Tests 1 and 5.
+"""Drives the AG Grid spike (spikes/streamlit_aggrid) in headless Chromium through Exercise 1 Tests 1 and 5.
 
 Runs each lock variant twice: as served, and with a CSP on the grid iframe that blocks eval/new Function
 (script-src without 'unsafe-eval'), which approximates the Streamlit in Snowflake CSP. Needs the spike on :8000.
-Usage: python3 tests/test_spike_aggrid_ui.py [url]
+Usage: python3 spikes/streamlit_aggrid/test_ui.py [url]
 """
 import sys
 import time
