@@ -29,7 +29,7 @@ Single list of unresolved questions. When one is answered, record the answer her
 | Y1 | Which grid gives per-cell locks, colour coding and Excel-style keyboard entry without a paid licence? | ADR-0006 | **Answered 16 Dec 2026:** a small custom vanilla-JS grid. See ADR-0010. Revisit a library for Ex 2 if needed. **17 Dec 2026:** `streamlit-aggrid` spiked (ADR-0017): its JsCode fails under an eval-blocking CSP like Snowflake's, so if Ex 2 needs a library, bundle AG Grid Community into our own component. |
 | Y2 | SPCS or a custom Streamlit-in-Snowflake component, given the 12-day build? | ADR-0006 | **Answered 16 Dec 2026:** Streamlit custom component; SPCS React is overkill for now and only worth it if requirements outgrow Streamlit. See ADR-0010. |
 | Y3 | How do we capture the real user's identity when the app runs with owner's rights? | ADR-0007 | Open |
-| Y4 | How does the grid show about 3M cells: on-demand slices with server-side totals? | Ex 2 UI | Open |
+| Y4 | How does the grid show about 3M cells: on-demand slices with server-side totals? | Ex 2 UI | **Answered 17 Dec 2026 (ADR-0018):** the grid shows only country × month (130 numbers). Breakdowns (channel, category, brand, top 25 customers) are aggregate queries on the views, loaded on demand. No leaf cells reach the browser. |
 | Y5 | Does SiS support custom grid components well enough for Plan A, and how much effort does Plan C save? | ADR-0006, `ui_options/` | **Partly answered (ADR-0017):** `streamlit-aggrid` is deployed from wheels on the container runtime (start-up in Snowsight not yet checked). Anything relying on `eval`/`new Function` fails under an eval-blocking CSP (reproduced locally). |
 
 ## Sam (environment)
@@ -39,6 +39,18 @@ Single list of unresolved questions. When one is answered, record the answer her
 | S1 | **Partly answered:** `CREATE COMPUTE POOL` works on the current account, and Plan A needs one (container runtime). Hybrid tables are not supported on trial accounts. When is the SDG account available, and does it have SPCS and Hybrid Tables enabled? | ADR-0006, ADR-0009, Y2 | Open |
 
 ## To measure (answered by benchmarks, not people)
-* Do concurrent `UPDATE`/`MERGE` spreads on `FACT_SPREAD_PLAN` serialise? They are serialised by design through `SPREAD_LOCK` (ADR-0013). Still to measure: the second planner's wait on XS–L (`tests/bench_ex2.py concurrency`).
-* Writeback latency of append-only `INSERT` vs `MERGE` on standard tables against the <2 s target. Hybrid Table run on the SDG account only if needed (ADR-0009).
-* Spread plus journal plus largest-remainder cost on XS–L warehouses against the 5 s and 15 s targets. **X-Small measured (16 Dec 2026):** grand total 9.75 s (passes); country 5.3–5.65 s (misses 5 s); and about 8.4 s once the table compacts from 8 to 2 micro-partitions (ADR-0016). S, M and L are still to run (`tests/bench_ex2.py sizes`); L needs approval first.
+* **Concurrent spreads. Measured 17 Dec 2026 (ADR-0013, ADR-0016 §3):**
+  * They serialise on `SPREAD_LOCK`. On X-Small the second planner waits 2.4–5.1 s, for both overlapping and disjoint slices.
+  * No update was lost in 4 runs.
+  * Still open: the wait on S–L, and the 20-planner queuing pattern (L2).
+* Writeback latency of append-only `INSERT` vs `MERGE` on standard tables against the <2 s target. A Hybrid Table run happens on the SDG account only if needed (ADR-0009).
+* **Spread plus journal plus largest remainder on XS–L. Measured 17 Dec 2026 (ADR-0016, ADR-0019):**
+  * Warehouse size doesn't help the country spread: Italy took 6.4 s on XS, 6.5 s on S, 6.8 s on M and 7.2 s on L. That was on clone-created tables, which are pessimistic.
+  * On the real table on X-Small, the country spread meets 5 s and the grand total 15 s; the final figures are in ADR-0016 §2.
+  * The country spread has little margin: 1 of 6 final runs took 5.05 s.
+  * Not yet repeated on S–L on the real table.
+  * Still to do: `WAREHOUSE_METERING_HISTORY` reconciliation (`tests/bench_ex2.py credits`; it lags up to 3 h).
+* **Optima Clustering cost per spread (new, ADR-0019):**
+  * `FACT_SPREAD_PLAN` gets Optima Clustering, which bills by data ingested, and a spread rewrites up to 3M rows.
+  * Measure it from `AUTOMATIC_CLUSTERING_HISTORY` for the Slide 10 model. It returned no rows on 17 Dec 2026.
+  * Also confirm that clones behave the same way (reclustering off, slower spreads) on the SDG account.

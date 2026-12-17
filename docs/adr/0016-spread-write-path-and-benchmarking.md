@@ -1,6 +1,6 @@
 # ADR-0016: Spread write path (journal-first, one transaction) and how it is benchmarked
 
-* **Status:** Accepted, 16 Dec 2026. Performance still open: the X-Small country spread misses 5 s (see Results).
+* **Status:** Accepted, 16 Dec 2026. Results updated 17 Dec 2026. On X-Small the country spread is at the 5 s line: 5 of 6 final runs were under 5 s, and one took 5.05 s. The grand total passes with a wide margin (see Results, and ADR-0019).
 * **Refines:** ADR-0004 (journal), ADR-0005 (SQL procedures), ADR-0008 (rounding)
 
 ## Context
@@ -28,18 +28,87 @@ One SQL scripting procedure, one transaction:
 | Separate `SP_SPREAD_REPORT` `CALL` after commit | Reuse. | A nested call costs about 0.3 s. Inlined instead; the procedure is kept for read-only refreshes. |
 | Float arithmetic for the remainders | Simpler SQL. | A rounding error could misrank remainders by one €, so the slice would not tie. Integer numerator `b·free − floor·Σb` is exact. |
 
-## Results so far (standard Gen2 X-Small, `COMPUTE_WH`, `tests/test_ex2.py`)
-| Spread | Cells | Client s | Server ms | Target |
+## Results (standard Gen2 warehouses, medians of 3 unless noted)
+
+### 1. Original layout (8 partitions), plan table created by CLONE, 17 Dec 2026
+`bench_ex2.py sizes`, PLAN_BENCH_WH, client seconds. "Compacted" means after the grand-total spreads and undos.
+
+| Size | Italy (300k), fresh | Italy, compacted (partitions) | Italy × Dairy × Q1 (15k) | Grand total (3M) | Est. credits, whole run |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| X-Small | 6.36 | 9.16 (2) | 3.33 | 10.25 | 0.052 |
+| Small | 6.54 | 4.89 (4) | 3.51 | 8.41 | 0.084 |
+| Medium | 6.76 | 6.84 (6) | 3.81 | 8.17 | 0.177 |
+| Large | 7.23 | 6.49 (7) | 3.47 | 8.42 | 0.375 |
+
+* A larger warehouse doesn't speed up the country spread. Only the grand total gains, from 10.3 s to about 8.2–8.4 s between X-Small and Small.
+* Per spread on X-Small: Italy costs about 0.0018 credits and the grand total about 0.0029.
+* Profile (X-Small, median per statement):
+  * Fact `UPDATE`: 2.4–2.6 s.
+  * `INSERT ALL`: 0.85 s, of which 0.3 s is compile time.
+  * `COMMIT`: 0.48 s.
+  * Lock-row `UPDATE`: 0.34 s.
+  * Report: 0.2 s.
+  * Aggregate and tie-out: 0.1–0.15 s each.
+  * Smaller statements: under 0.1 s each.
+
+### 2. Final state: real (non-clone) table with Optima Clustering, X-Small, 17 Dec 2026
+**`test_ex2.py` on COMPUTE_WH, two runs. All 11 spreads and checks 1–5 pass in both.**
+
+| Test | Cells | Run A client s | Run B client s | Target |
 | --- | ---: | ---: | ---: | --- |
-| Grand total +5% (Test 1) | 3,000,000 | 9.75 | 9,501 | < 15 s **pass** |
-| Italy −5% (Test 2) | 300,000 | 5.31 | 5,095 | < 5 s **miss** |
-| Italy FY 13,200 (Test 8) | 300,000 | 5.54 | 5,315 | < 5 s **miss** |
-| Italy +10%, 50 locked (Test 9) | 300,000 | 5.65 | 5,392 | < 5 s **miss** |
-| Esselunga (Test 5) | 600 | 3.16 | 2,965 | — |
+| 1 Grand total +5% | 3,000,000 | 7.38 | 9.52 | < 15 s **pass** |
+| 2 Italy −5% | 300,000 | 4.86 | 4.98 | < 5 s pass |
+| 8 Italy FY 13,200 | 300,000 | 4.44 | 4.80 | < 5 s pass |
+| 9 Italy +10%, 50 locked | 300,000 | **5.05** | 4.60 | < 5 s, **miss in run A** |
+| 4 Product A, all countries | 5,688 | 5.79 | — | — |
+| 5 Esselunga | 600 | 4.36 | — | — |
+| 7 Italy × Dairy × Q1 | 15,000 | 6.88 | — | — |
+| 11 Undo | 5,760 | 4.32 | — | — |
 
-Profiled Italy spread: fact `UPDATE` 1.7 s, `INSERT ALL` 0.6–1.3 s, `COMMIT` 0.5 s, lock row 0.3–0.4 s, aggregate and report 0.3 s, compile time 0.1–0.3 s per statement.
+**`bench_ex2.py sizes XSMALL`, PLAN_BENCH_WH (39 partitions, with Optima reclustering in progress):**
+* Italy: 4.36 s (range 4.05–4.63) fresh, and 5.13 s (range 4.25–5.72) after the grand-total spreads.
+* Grand total: 6.82 s.
+* Estimated cost: about 0.0012–0.0014 credits per Italy spread and 0.0019 per grand total. The run cost 0.040 credits.
 
-**Micro-partition drift.** The fresh table has 8 micro-partitions (about 375k rows each). Snowflake rewrites a whole micro-partition on update, so even a 600-cell spread costs about 3 s. After repeated spreads and undos the table compacted to **2** partitions (about 1.5M rows each), and the Italy spread rose to about 8.4 s. Benchmarks must therefore report the partition count and measure both layouts. `tests/bench_ex2.py` does this.
+**Through the UI (`test_ex2_ui.py`, local Streamlit, COMPUTE_WH), Italy FY 13,200:**
+* The screen updated in about 1 ms.
+* Snowflake confirmed on screen in 4.20–4.70 s over three runs, of which the procedure took 3.8–4.3 s.
+* Undo confirmed in 3.5–4.6 s.
+
+**What this means:**
+* On X-Small the country spread meets 5 s at the median, but not with margin. Run-to-run variation is about ±0.7 s, and the partition count changes while Optima reclusters (3 → 39 → 34 were seen). The grand total meets 15 s easily.
+* The instant screen update (ADR-0018) is what meets "on screen" reliably. The confirmed time is reported next to it.
+* Options left if the confirmed time itself must stay under 5 s:
+  * A Small warehouse. Not re-measured on the real table; on clones it gave 0.2–0.6 s.
+  * Suspending reclustering together with a country × month layout. Measured within noise on the real table (ADR-0019).
+  * The delta ledger (post-MVP).
+
+**Not repeated on the real table:** S, M and L. Section 1 shows no size gain for country spreads.
+
+### 3. Two planners at once (`bench_ex2.py concurrency`, X-Small, 4 runs: 3 on clone-created tables, 1 on the final table)
+| Case | First to commit | Second | Second's wait on `SPREAD_LOCK` | Lost update? |
+| --- | ---: | ---: | ---: | --- |
+| Overlapping: Italy vs Italy × Dairy | 3.8–4.9 s | 6.5–9.2 s | 2.6–3.5 s | No. 55,414–57,093 shared cells, 0 stale reads; the later slice ties exactly and the earlier target holds. |
+| Disjoint: Italy vs UK | 3.5–6.7 s | 6.3–11.5 s | 2.4–5.1 s | No. Both tie. |
+
+* Disjoint slices in the same scenario also wait, as ADR-0013 predicted.
+* The wait is shorter than a whole spread, because the lock is taken about 0.4 s into the procedure and the report is read after `COMMIT`.
+* Sequence values are cached per session, so `spread_id` order can differ from commit order. One run got ids 212 then 109. `SP_UNDO_SPREAD` now orders by `spread_timestamp`, and undoing 212 first was refused with "overlaps later spread(s) 109".
+
+### Superseded figures
+* ADR-0016 first reported (16 Dec 2026, clone-created table): grand total 9.75 s, Italy 5.31–5.65 s, Esselunga 3.16 s, and "even a 600-cell spread costs about 3 s".
+* The micro-partition drift it described (8 → 2) was observed only on clone-created tables, which have reclustering off (ADR-0019).
+* Section 1 was also measured on clones.
+
+### Credits: estimate vs metered (PLAN_BENCH_WH, 17 Dec 2026)
+* **Metered** (`WAREHOUSE_METERING_HISTORY`, read about 2 h after the runs): 0.48 credits at 01:00, 1.57 at 02:00 and at least 0.23 at 03:00 (still incomplete). That's about **2.3 credits** in total, of which about 2.1 was compute.
+* **Estimated** (size rate × spread time, summed over the same runs, including the discarded layout experiments): about 1.5 credits.
+* The per-spread estimate is therefore low by about 1.5×. It leaves out:
+  * the 60 s minimum on each resume;
+  * up to 60 s idle before auto-suspend;
+  * set-up, reset and verification queries between spreads.
+* The Slide 10 model should use the metered figure per hour of activity, not per-spread estimates.
+* Automatic-clustering credits for `FACT_SPREAD_PLAN` were 0 in `ACCOUNT_USAGE` at the time (ADR-0019).
 
 ## Benchmarking decisions
 * **Use standard Gen2 warehouses, created explicitly with `WAREHOUSE_TYPE='STANDARD' GENERATION='2'`.** On this account a plain `CREATE WAREHOUSE` produced an **Adaptive** warehouse, which has no size (Snowflake sizes it automatically and bills per query). The first S/M run on it was therefore not an XS–L comparison, and I discarded it. Adaptive is worth a separate measurement for the cost model, but the brief asks for XS–L.
@@ -47,7 +116,7 @@ Profiled Italy spread: fact `UPDATE` 1.7 s, `INSERT ALL` 0.6–1.3 s, `COMMIT` 0
 * **Credits:** estimated per spread as size rate × elapsed time (per-second billing), then reconciled with `WAREHOUSE_METERING_HISTORY`, which lags up to 3 h. The estimate ignores the 60 s minimum on resume and idle time before suspend; both matter for a 20-planner day and go into the Slide 10 model separately.
 
 ## Options if larger warehouses don't close the 5 s gap
-In order of cost:
+Larger warehouses didn't close it. Option 1 was taken (ADR-0018). Option 2 was built, measured and rejected, and the clone-free fixture was adopted instead (ADR-0019). In order of cost:
 1. **The screen updates instantly in the browser, as in Exercise 1.** The country row scales in the browser immediately and Snowflake confirms afterwards, and both times are reported. This meets "on screen" without changing the engine; the confirmed time is reported honestly.
 2. **Keep micro-partitions small** (e.g. periodic re-sort on load, or more partitions per country so an update rewrites less).
 3. **Skip writing unchanged cells** (already done) and **skip the tie-out `SELECT`** by trusting the arithmetic. This saves about 0.1 s but loses the in-transaction guarantee. Not recommended.

@@ -84,5 +84,7 @@ SELECT (c*1000 + p)*100 + month_num AS cell_id, 'V2027_FY', 'S_FY_BASE',
 FROM lr
 ORDER BY country_id, month_date, customer_id, product_id;
 
--- Test fixture: zero-copy baseline for resetting between scripted tests (not used for undo, ADR-0004).
-CREATE OR REPLACE TABLE FACT_SPREAD_BASELINE CLONE FACT_SPREAD_PLAN;
+-- Test fixture: baseline for resetting between scripted tests (not used for undo, ADR-0004). A plain copy, not a
+-- CLONE, so that SP_SPREAD_RESET never turns the plan table into a clone (ADR-0019).
+CREATE OR REPLACE TABLE FACT_SPREAD_BASELINE LIKE FACT_SPREAD_PLAN;
+INSERT INTO FACT_SPREAD_BASELINE SELECT * FROM FACT_SPREAD_PLAN;

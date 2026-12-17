@@ -37,9 +37,9 @@ The brief asks for about 3M leaf cells: 10 countries, 5,000 customers in 3 chann
 * *Alternative:* one new product only. Rejected: it tests one fallback branch only.
 
 **7. Physical layout.**
-* Rows are inserted sorted by `(country_id, month_date, customer_id, product_id)` with `CLUSTER BY (version_id, scenario_id, country_id, month_date)` (agents.md §3).
-* `FACT_SPREAD_BASELINE` is a zero-copy clone kept as a test fixture for `SP_SPREAD_RESET`. It is never used for undo (ADR-0004).
+* Rows are inserted sorted by `(country_id, month_date, customer_id, product_id)` with `CLUSTER BY (version_id, scenario_id, country_id, month_date)` (agents.md §3). On this account the table gets Optima Clustering, which reclusters it in the background (ADR-0019).
+* `FACT_SPREAD_BASELINE` is a plain copy, kept as a test fixture for `SP_SPREAD_RESET`. It is never used for undo (ADR-0004). It was a zero-copy clone until 17 Dec 2026; ADR-0019 explains why that changed.
 
 ## Consequences
-* Generation takes about 15 s on X-Small. `sql/03` and `sql/04` are rerunnable and recreate the tables.
-* See ADR-0016 for how partition layout drifts after spreads, which affects timing.
+* Generation takes about 20 s on X-Small. Run `sql/03` before `sql/04`: `sql/04` appends to the tables `sql/03` recreates, so it isn't rerunnable on its own.
+* See ADR-0019 for how the layout behaves after spreads, and why the tests no longer use a clone.

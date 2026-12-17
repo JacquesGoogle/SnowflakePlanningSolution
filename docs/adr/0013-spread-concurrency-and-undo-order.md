@@ -1,6 +1,6 @@
 # ADR-0013: Overlapping spreads serialise; overlapping undos run last-in, first-out
 
-* **Status:** Accepted, 16 Dec 2026, as a **working assumption** pending Francesco (F8). The two-session timing test hasn't been run yet (see "To measure" in `../open_questions.md`).
+* **Status:** Accepted, 16 Dec 2026, as a **working assumption** pending Francesco (F8). Two-session test measured 17 Dec 2026 (below).
 * **Refines:** ADR-0004 (journal undo)
 
 ## Context
@@ -14,7 +14,7 @@ Two planners may spread overlapping slices (Italy, and Italy × Dairy) at the sa
 | Optimistic: compute, then refuse if any cell changed since it was read | No waiting on disjoint slices. | Needs a version stamp per cell, an extra compare over up to 3M rows, and a retry prompt in the UI. |
 | Append-only delta ledger (`FACT_SPREAD_DELTAS`) | No table-level queuing. | Post-MVP (agents.md §6.3). Every read becomes base + deltas. |
 
-**Decision:** explicit lock row. It answers the brief's question "can two planners spread at the same time without losing edits?" with a provable yes. The cost is that the second planner waits about one spread's duration, roughly 5–10 s on X-Small.
+**Decision:** explicit lock row. It answers the brief's question "can two planners spread at the same time without losing edits?" with a provable yes. The cost is that the second planner waits for most of the first spread: **2.4–5.1 s measured on X-Small**, so the second planner's confirmation takes 6.3–11.5 s instead of about 4–5 s.
 
 ## Part 2: undo after a later overlapping spread
 | Option | For | Against |
@@ -29,7 +29,14 @@ Two planners may spread overlapping slices (Italy, and Italy × Dairy) at the sa
 ## Consequences
 * `SPREAD_LOCK` must hold a row for every version × scenario. Scenario cloning (`SP_CREATE_SCENARIO`) must insert one.
 * Lock changes (`SP_SET_LOCK`) take the same lock row and are journalled as `LOCK` or `UNLOCK`.
-* Still to measure: the second planner's wait time on XS–L warehouses (`tests/bench_ex2.py concurrency`).
+* **Measured** (`tests/bench_ex2.py concurrency`, X-Small, 4 runs, ADR-0016 §3):
+  * Two planners started at the same instant. The second always waited on the lock row.
+    * Overlapping slices (Italy and Italy × Dairy): 2.6–3.5 s.
+    * Disjoint slices (Italy and UK): 2.4–5.1 s.
+  * Nothing was lost in any run. The later slice tied exactly to its target, and the earlier target still held.
+  * For the 55–57k cells both spreads touched, the later spread journalled the earlier spread's new value as its old value (0 stale reads).
+  * The wait on S–L wasn't measured. Spread times barely change with size (ADR-0016), so the wait shouldn't either.
+* **Commit order, not id order:** sequence values are cached per session, so a later commit can have a lower `spread_id` (observed twice: 212 committed before 109, and 114 before 208). "Later spread" in the undo check therefore means a later `spread_timestamp`, which is set after the lock is taken. Measured: undoing 212 before 109 was refused, and the message named 109.
 
 ## Revisit if
 Francesco answers F8 with "apply it on top of the first", or the 20-planner pattern (L2) makes same-scenario queuing visible. The next step would then be a per-country lock row, which unblocks disjoint countries, before an optimistic or ledger design.

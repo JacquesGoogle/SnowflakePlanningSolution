@@ -19,5 +19,7 @@ Each ADR records one decision: its context, the decision and its consequences. S
 | [0013](0013-spread-concurrency-and-undo-order.md) | Overlapping spreads serialise on a lock row; overlapping undos run LIFO | Accepted (assumption F8) |
 | [0014](0014-locked-customers-applied-in-test-9.md) | No locks in the baseline; 50 Italy customers designated and locked by Test 9 | Accepted |
 | [0015](0015-exercise-2-synthetic-data.md) | Deterministic synthetic data tied exactly to Francesco's reference | Accepted |
-| [0016](0016-spread-write-path-and-benchmarking.md) | Journal-first spread write path; benchmark on standard Gen2 warehouses | Accepted (5 s country target open) |
+| [0016](0016-spread-write-path-and-benchmarking.md) | Journal-first spread write path; benchmark on standard Gen2 warehouses; XS–L and concurrency results | Accepted (5 s country target open) |
 | [0017](0017-streamlit-aggrid-spike.md) | streamlit-aggrid spike: JsCode blocked by the CSP; keep the custom grid, bundle AG Grid ourselves if Ex 2 needs it | Proposed (Snowsight check open) |
+| [0018](0018-module-b-preview-confirm-ui.md) | Module B screen: instant browser preview, Snowflake confirms, on-demand breakdowns | Accepted |
+| [0019](0019-measure-on-real-table-optima-layout.md) | Spreads measured on the real table, not a clone; Optima Clustering keeps the layout; hand-made country × month layout rejected | Accepted |

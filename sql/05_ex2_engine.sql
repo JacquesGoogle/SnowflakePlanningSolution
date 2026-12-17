@@ -237,12 +237,14 @@ BEGIN
   n_restored := SQLROWCOUNT;
   IF (n_restored <> v_changed) THEN
     ROLLBACK;
+    -- "Later" means committed later. spread_timestamp is set after the lock is taken, so it follows commit order;
+    -- spread_id is drawn before the lock wait and can be out of order under concurrency.
     SELECT LISTAGG(DISTINCT d2.spread_id, ', ') WITHIN GROUP (ORDER BY d2.spread_id) INTO :v_later
     FROM SPREAD_JOURNAL_DETAIL d2
     JOIN SPREAD_JOURNAL j ON j.spread_id = d2.spread_id AND j.status = 'APPLIED' AND j.version_id = :v_version
      AND j.scenario_id = :v_scenario
-    WHERE d2.spread_id > :P_SPREAD_ID
-      AND d2.cell_id IN (SELECT cell_id FROM SPREAD_JOURNAL_DETAIL WHERE spread_id = :P_SPREAD_ID);
+    JOIN SPREAD_JOURNAL me ON me.spread_id = :P_SPREAD_ID AND j.spread_timestamp > me.spread_timestamp
+    WHERE d2.cell_id IN (SELECT cell_id FROM SPREAD_JOURNAL_DETAIL WHERE spread_id = :P_SPREAD_ID);
     RETURN OBJECT_CONSTRUCT('ok', FALSE, 'error', 'Spread ' || :P_SPREAD_ID || ' overlaps later spread(s) ' ||
       COALESCE(v_later, '?') || '. Undo those first.');
   END IF;
@@ -302,14 +304,20 @@ EXCEPTION
 END;
 $$;
 
--- Test fixture only: restore the generated baseline (zero-copy clone) and clear the journal. Not an undo path.
+-- Test fixture only: put every cell back to the generated baseline and clear the journal. Not an undo path.
+-- Restores only the cells that differ, in place, rather than replacing the table with a CLONE: a clone has
+-- reclustering suspended and its spreads ran 1.5-2x slower than on the real table (ADR-0019).
+-- The engine never adds or removes cells, so the cell set always matches the baseline.
 CREATE OR REPLACE PROCEDURE SP_SPREAD_RESET()
 RETURNS VARCHAR
 LANGUAGE SQL
 AS
 $$
 BEGIN
-  CREATE OR REPLACE TABLE FACT_SPREAD_PLAN CLONE FACT_SPREAD_BASELINE;
+  UPDATE FACT_SPREAD_PLAN f SET sales_val = b.sales_val, ly_actuals = b.ly_actuals, is_locked = b.is_locked
+  FROM FACT_SPREAD_BASELINE b
+  WHERE f.cell_id = b.cell_id AND f.version_id = b.version_id AND f.scenario_id = b.scenario_id
+    AND (f.sales_val <> b.sales_val OR f.ly_actuals <> b.ly_actuals OR f.is_locked <> b.is_locked);
   TRUNCATE TABLE SPREAD_JOURNAL;
   TRUNCATE TABLE SPREAD_JOURNAL_DETAIL;
   RETURN 'reset';

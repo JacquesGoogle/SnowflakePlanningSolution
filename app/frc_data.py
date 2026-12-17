@@ -11,13 +11,17 @@ def session():
 
 
 def planner_identity() -> str:
-    """Real planner, not the owner's-rights CURRENT_USER() (ADR-0007)."""
+    """Real planner, not the owner's-rights CURRENT_USER() (ADR-0007). Cached per browser session."""
+    if "_planner" in st.session_state:
+        return st.session_state["_planner"]
     u = st.user
     for k in ("user_name", "email", "name"):
         v = u.get(k) if hasattr(u, "get") else getattr(u, k, None)
         if v:
+            st.session_state["_planner"] = str(v)
             return str(v)
     row = session().sql("SELECT CURRENT_USER()").collect()
+    st.session_state["_planner"] = row[0][0]
     return row[0][0]
 
 

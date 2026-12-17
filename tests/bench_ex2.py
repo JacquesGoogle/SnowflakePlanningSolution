@@ -67,8 +67,10 @@ def sizes(names, reps):
         t_size = time.time()
         cur.execute("CALL SP_SPREAD_RESET()")
         print(f"{size}")
+        # fresh: the generated layout after a reset; after_grand: the same cases after the grand-total
+        # spreads and undos, to show whether the layout drifts. The partition count is recorded for every case.
         plan = [("fresh", c) for c in (CASES[1], CASES[2])] + [("fresh", CASES[0])] + \
-               [("compacted", c) for c in (CASES[1], CASES[2])]
+               [("after_grand", c) for c in (CASES[1], CASES[2])]
         for layout, (label, f, target) in plan:
             sp, un, srv = [], [], []
             parts = partitions(cur)
@@ -84,7 +86,7 @@ def sizes(names, reps):
                    "spread_min_s": round(min(sp), 2), "spread_max_s": round(max(sp), 2), "reps": reps,
                    "est_credits_per_spread": round(RATE[size] * statistics.median(sp) / 3600, 5)}
             out.append(row)
-            print(f"  {layout:9s} ({parts} parts) {label:30s} spread {row['spread_client_s']:5.2f} s "
+            print(f"  {layout:11s} ({parts} parts) {label:30s} spread {row['spread_client_s']:5.2f} s "
                   f"(server {row['spread_server_ms']} ms, range {row['spread_min_s']}-{row['spread_max_s']})  "
                   f"undo {row['undo_client_s']:5.2f} s  ~{row['est_credits_per_spread']:.5f} cr/spread")
         print(f"  size wall time {time.time() - t_size:.0f} s, est {RATE[size] * (time.time() - t_size) / 3600:.3f} credits")
@@ -115,38 +117,79 @@ def concurrency(size):
         barrier, res = threading.Barrier(2), [None, None]
 
         def worker(i, f, target):
-            _, c = sess[i]
+            cn, c = sess[i]
             barrier.wait()
             t0 = time.time()
             r, s = spread(c, f, target, user=f"planner_{i + 1}")
-            res[i] = {"planner": i + 1, "filter": f, "start": t0, "end": t0 + s, "secs": round(s, 2),
+            res[i] = {"planner": i + 1, "filter": f, "target": target, "start": t0, "end": t0 + s, "secs": round(s, 2),
                       "ok": r.get("ok"), "spread_id": r.get("spread_id"), "server_ms": r.get("server_ms"),
-                      "error": r.get("error"), "qid": c.sfqid}
+                      "error": r.get("error"), "session_id": cn.session_id}
         th = [threading.Thread(target=worker, args=(i, *x)) for i, x in enumerate((a, b))]
         [t.start() for t in th]; [t.join() for t in th]
-        first, second = sorted(res, key=lambda x: x["end"])
-        overlap = min(first["end"], second["end"]) - max(first["start"], second["start"])
-        # Blocked time of the lock-row UPDATE inside each procedure call.
-        cur0.execute(f"""SELECT user_name, MAX(transaction_blocked_time) FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY(
-                         END_TIME_RANGE_START => DATEADD(minute, -5, CURRENT_TIMESTAMP()), RESULT_LIMIT => 200))
-                         WHERE query_text ILIKE 'UPDATE SPREAD_LOCK%' GROUP BY 1""")
-        blocked = cur0.fetchall()
-        # Final state must equal one serial order: check both slices tie to their targets after the second commit.
-        cur0.execute("SELECT SUM(IFF(country_id='IT',sales_val,0)), SUM(IFF(country_id='IT' AND category_id='DAIRY',sales_val,0)),"
-                     " SUM(IFF(country_id='UK',sales_val,0)) FROM FACT_SPREAD_PLAN")
-        it, it_dairy, uk = cur0.fetchone()
-        row = {"scenario": title, "both_ok": first["ok"] and second["ok"],
+        assert all(x["ok"] for x in res), res
+        # Commit order, not spread_id order: the id is drawn before the lock wait, so ids can be out of order.
+        cur0.execute("SELECT spread_id FROM SPREAD_JOURNAL WHERE spread_id IN (%s,%s) ORDER BY spread_timestamp, spread_id",
+                     (res[0]["spread_id"], res[1]["spread_id"]))
+        order = [x for (x,) in cur0.fetchall()]
+        first, second = sorted(res, key=lambda x: order.index(x["spread_id"]))
+        # Lock-row wait per session: the procedure's child UPDATE SPREAD_LOCK, blocked behind the other transaction.
+        waits = {}
+        for x in res:
+            cur0.execute("""SELECT MAX(transaction_blocked_time), MAX(total_elapsed_time) FROM TABLE(
+                              INFORMATION_SCHEMA.QUERY_HISTORY_BY_SESSION(SESSION_ID => %s, RESULT_LIMIT => 100))
+                            WHERE query_text ILIKE 'UPDATE SPREAD_LOCK%%'""", (x["session_id"],))
+            blocked_ms, elapsed_ms = cur0.fetchone()
+            waits[x["planner"]] = {"lock_blocked_ms": blocked_ms, "lock_update_elapsed_ms": elapsed_ms}
+        # Nothing lost: the result must equal running the two spreads one after the other in commit order.
+        # (a) the later spread's slice ties exactly to its target; (b) the earlier spread's target still holds outside
+        # the later slice; (c) for cells both touched, the later spread journalled the earlier one's new value as its
+        # old value, i.e. it read committed data rather than the pre-spread value.
+        tot = lambda f: (cur0.execute("SELECT COALESCE(SUM(sales_val),0) FROM FACT_SPREAD_PLAN WHERE " +
+                         " AND ".join(f"{k} = %s" for k in f), tuple(f.values())), int(cur0.fetchone()[0]))[1]
+        second_ties = tot(second["filter"]) == second["target"]
+        f1, f2 = first["filter"], second["filter"]
+        inside = lambda a, b: all(a.get(k) == v for k, v in b.items())   # slice a lies within slice b
+        if inside(f2, f1):   # later slice inside the earlier one: earlier = its target - later's value before + target
+            cur0.execute("SELECT COALESCE(SUM(new_val),0) FROM SPREAD_JOURNAL_DETAIL d1 JOIN FACT_SPREAD_PLAN f "
+                         "ON f.cell_id = d1.cell_id WHERE d1.spread_id = %s AND " +
+                         " AND ".join(f"f.{k} = %s" for k in f2), (first["spread_id"], *f2.values()))
+            first_new_in_second = int(cur0.fetchone()[0])
+            cur0.execute("SELECT COALESCE(SUM(f.sales_val),0) FROM FACT_SPREAD_BASELINE f WHERE " +
+                         " AND ".join(f"f.{k} = %s" for k in f2) + " AND f.cell_id NOT IN (SELECT cell_id FROM "
+                         "SPREAD_JOURNAL_DETAIL WHERE spread_id = %s)", (*f2.values(), first["spread_id"]))
+            unchanged_in_second = int(cur0.fetchone()[0])
+            first_holds = tot(f1) == first["target"] - (first_new_in_second + unchanged_in_second) + second["target"]
+        elif inside(f1, f2):
+            first_holds = True   # earlier slice inside the later one: fully overwritten, (a) covers it
+        else:
+            first_holds = tot(f1) == first["target"]   # disjoint
+        cur0.execute("""SELECT COUNT(*), COUNT_IF(d2.old_val <> d1.new_val) FROM SPREAD_JOURNAL_DETAIL d1
+                        JOIN SPREAD_JOURNAL_DETAIL d2 ON d2.cell_id = d1.cell_id AND d2.spread_id = %s
+                        WHERE d1.spread_id = %s""", (second["spread_id"], first["spread_id"]))
+        shared, stale = cur0.fetchone()
+        stale = stale or 0   # COUNT_IF over no shared cells returns NULL
+        row = {"scenario": title, "both_ok": True, "commit_order": [first["planner"], second["planner"]],
                "first": {k: first[k] for k in ("planner", "secs", "server_ms", "spread_id")},
                "second": {k: second[k] for k in ("planner", "secs", "server_ms", "spread_id")},
-               "second_waited_s": round(second["secs"] - (second["server_ms"] or 0) / 1000, 2),
-               "after": {"IT": int(it), "IT_DAIRY": int(it_dairy), "UK": int(uk)}}
-        print(f"{title}: planner {first['planner']} {first['secs']} s, planner {second['planner']} {second['secs']} s "
-              f"(server {second['server_ms']} ms); both ok={row['both_ok']}; after {row['after']}")
-        print(f"  lock-row blocked time by user (ms, includes earlier runs in the window): {blocked}")
+               "waits": waits, "second_ties": second_ties, "first_holds": first_holds,
+               "shared_cells": shared, "stale_reads": stale,
+               "no_lost_update": second_ties and first_holds and stale == 0}
+        print(f"{title}: commit order planner {first['planner']} then {second['planner']}; "
+              f"planner {first['planner']} {first['secs']} s (server {first['server_ms']} ms), "
+              f"planner {second['planner']} {second['secs']} s (server {second['server_ms']} ms)")
+        print(f"  lock-row wait: {waits}")
+        print(f"  later ties={second_ties}, earlier holds={first_holds}, shared cells={shared}, stale reads={stale} "
+              f"-> no lost update={row['no_lost_update']}")
         results.append(row)
-        for x in sorted(res, key=lambda x: -x["spread_id"]):
+        if shared:   # undoing the earlier spread first must be refused and name the later one (ADR-0013)
+            u, _ = undo(cur0, first["spread_id"])
+            row["undo_out_of_order_refused"] = (not u["ok"]) and str(second["spread_id"]) in u.get("error", "")
+            print(f"  undo of earlier spread {first['spread_id']} first: refused={not u['ok']} "
+                  f"names later {second['spread_id']}={row['undo_out_of_order_refused']} ({u.get('error')})")
+        for x in (second, first):   # LIFO in commit order
             u, _ = undo(cur0, x["spread_id"])
             assert u["ok"], u
+        assert tot({"country_id": "IT"}) == 12000000 and tot({"country_id": "UK"}) == 10800000
     cur0.execute(f"ALTER WAREHOUSE {WH} SUSPEND")
     json.dump(results, open("/tmp/bench_concurrency.json", "w"), indent=1, default=str)
 
