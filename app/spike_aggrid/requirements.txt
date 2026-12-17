@@ -1,0 +1,4 @@
+# Container runtime has no package index (no artifact repository or EAI), so the wheels ship with the app.
+# pandas and streamlit are pre-installed in the runtime. deploy.sh downloads the wheels.
+./wheels/streamlit_aggrid-1.2.1.post2-py3-none-any.whl
+./wheels/python_decouple-3.8-py3-none-any.whl

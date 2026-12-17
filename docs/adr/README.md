@@ -20,3 +20,4 @@ Each ADR records one decision: its context, the decision and its consequences. S
 | [0014](0014-locked-customers-applied-in-test-9.md) | No locks in the baseline; 50 Italy customers designated and locked by Test 9 | Accepted |
 | [0015](0015-exercise-2-synthetic-data.md) | Deterministic synthetic data tied exactly to Francesco's reference | Accepted |
 | [0016](0016-spread-write-path-and-benchmarking.md) | Journal-first spread write path; benchmark on standard Gen2 warehouses | Accepted (5 s country target open) |
+| [0017](0017-streamlit-aggrid-spike.md) | streamlit-aggrid spike: JsCode blocked by the CSP; keep the custom grid, bundle AG Grid ourselves if Ex 2 needs it | Proposed (Snowsight check open) |
