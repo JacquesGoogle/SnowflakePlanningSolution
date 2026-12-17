@@ -26,11 +26,11 @@ Single list of unresolved questions. When one is answered, record the answer her
 ## Yanny (UI)
 | # | Question | Affects | Status |
 | --- | --- | --- | --- |
-| Y1 | Which grid gives per-cell locks, colour coding and Excel-style keyboard entry without a paid licence? | ADR-0006 | **Answered 16 Dec 2026:** a small custom vanilla-JS grid. See ADR-0010. Revisit a library for Ex 2 if needed. |
+| Y1 | Which grid gives per-cell locks, colour coding and Excel-style keyboard entry without a paid licence? | ADR-0006 | **Answered 16 Dec 2026:** a small custom vanilla-JS grid. See ADR-0010. Revisit a library for Ex 2 if needed. **17 Dec 2026:** `streamlit-aggrid` spiked (ADR-0017): its JsCode fails under an eval-blocking CSP like Snowflake's, so if Ex 2 needs a library, bundle AG Grid Community into our own component. |
 | Y2 | SPCS or a custom Streamlit-in-Snowflake component, given the 12-day build? | ADR-0006 | **Answered 16 Dec 2026:** Streamlit custom component; SPCS React is overkill for now and only worth it if requirements outgrow Streamlit. See ADR-0010. |
 | Y3 | How do we capture the real user's identity when the app runs with owner's rights? | ADR-0007 | Open |
 | Y4 | How does the grid show about 3M cells: on-demand slices with server-side totals? | Ex 2 UI | Open |
-| Y5 | Does SiS support custom grid components well enough for Plan A, and how much effort does Plan C save? | ADR-0006, `ui_options/` | Open |
+| Y5 | Does SiS support custom grid components well enough for Plan A, and how much effort does Plan C save? | ADR-0006, `ui_options/` | **Partly answered (ADR-0017):** `streamlit-aggrid` is deployed from wheels on the container runtime (start-up in Snowsight not yet checked). Anything relying on `eval`/`new Function` fails under an eval-blocking CSP (reproduced locally). |
 
 ## Sam (environment)
 | # | Question | Affects | Status |
